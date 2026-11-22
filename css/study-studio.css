@@ -1225,3 +1225,243 @@ footer {
     font-size: 30px;
   }
 }
+
+
+/* ==========================================
+   GRADEFLOW — AI DEEP STUDY
+========================================== */
+
+.deep-study-panel {
+  width: 100%;
+  max-width: 1050px;
+  margin: 40px auto;
+  padding: 30px;
+  overflow: hidden;
+
+  background:
+    radial-gradient(
+      circle at top right,
+      rgba(139, 92, 246, 0.13),
+      transparent 38%
+    ),
+    linear-gradient(145deg, #11111f, #0b0b14);
+
+  border: 1px solid rgba(167, 139, 250, 0.2);
+  border-radius: 24px;
+
+  box-shadow:
+    0 20px 60px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+
+  color: #f3f0ff;
+}
+
+.deep-study-panel[hidden] {
+  display: none;
+}
+
+/* HEADER */
+
+.deep-study-panel > h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  margin: 0 0 10px;
+
+  font-size: clamp(23px, 4vw, 32px);
+  font-weight: 800;
+  letter-spacing: -0.8px;
+
+  background: linear-gradient(
+    90deg,
+    #ffffff,
+    #c4b5fd,
+    #a78bfa
+  );
+
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.deep-study-panel > h2::before {
+  content: "✦";
+  color: #a78bfa;
+  -webkit-text-fill-color: #a78bfa;
+  font-size: 25px;
+}
+
+.deep-study-panel > h2::after {
+  content: "AI POWERED";
+  display: inline-flex;
+  align-items: center;
+
+  padding: 5px 9px;
+  border-radius: 20px;
+
+  background: rgba(139, 92, 246, 0.13);
+  border: 1px solid rgba(167, 139, 250, 0.25);
+
+  color: #c4b5fd;
+  font-size: 9px;
+  letter-spacing: 1.2px;
+}
+
+/* STATUS */
+
+#deepStudyStatus {
+  margin: 12px 0 24px;
+  padding: 12px 15px;
+
+  border-radius: 12px;
+
+  background: rgba(139, 92, 246, 0.08);
+  border: 1px solid rgba(167, 139, 250, 0.13);
+
+  color: #c4b5fd;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* DOCUMENT TITLE */
+
+#deepStudyTitle {
+  margin: 0 0 20px;
+  padding-bottom: 18px;
+
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+
+  color: #ffffff;
+  font-size: clamp(19px, 3vw, 25px);
+  font-weight: 750;
+  line-height: 1.4;
+}
+
+/* READING AREA */
+
+#deepStudyContent {
+  padding: 26px;
+
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 17px;
+
+  color: #dedbea;
+
+  font-size: 15px;
+  line-height: 1.95;
+  overflow-wrap: anywhere;
+}
+
+/* LOADING STATE */
+
+#deepStudyStatus:has(+ #deepStudyTitle:empty) {
+  animation: deepStudyPulse 1.5s ease-in-out infinite;
+}
+
+@keyframes deepStudyPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* MOBILE */
+
+@media (max-width: 650px) {
+  .deep-study-panel {
+    margin: 25px auto;
+    padding: 19px;
+    border-radius: 18px;
+  }
+
+  #deepStudyContent {
+    padding: 17px;
+    font-size: 14px;
+    line-height: 1.85;
+  }
+
+  .deep-study-panel > h2 {
+    flex-wrap: wrap;
+  }
+}
+
+
+/* ==========================================
+   GRADEFLOW — DEEP STUDY CONTENT DESIGN
+========================================== */
+
+#deepStudyContent {
+  color: #dedbea;
+  font-size: 15px;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+
+#deepStudyContent h3,
+#deepStudyContent h4 {
+  color: #c4b5fd;
+  font-weight: 800;
+  line-height: 1.45;
+  margin: 30px 0 13px;
+}
+
+#deepStudyContent h3 {
+  font-size: 22px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(167, 139, 250, 0.2);
+}
+
+#deepStudyContent h4 {
+  font-size: 18px;
+}
+
+#deepStudyContent p {
+  margin: 13px 0;
+}
+
+#deepStudyContent strong {
+  color: #ffffff;
+  font-weight: 800;
+}
+
+#deepStudyContent ul,
+#deepStudyContent ol {
+  margin: 16px 0 20px;
+  padding-left: 27px;
+}
+
+#deepStudyContent li {
+  margin: 10px 0;
+  padding-left: 5px;
+}
+
+#deepStudyContent li::marker {
+  color: #a78bfa;
+  font-weight: 800;
+}
+
+#deepStudyContent hr {
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  margin: 25px 0;
+}
+
+@media (max-width: 650px) {
+  #deepStudyContent {
+    font-size: 14px;
+    line-height: 1.85;
+  }
+
+  #deepStudyContent h3 {
+    font-size: 19px;
+  }
+
+  #deepStudyContent h4 {
+    font-size: 16px;
+  }
+}
