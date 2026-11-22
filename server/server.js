@@ -8,7 +8,7 @@ import rateLimit from "express-rate-limit";
 import authRoutes from "./routes/auth.js";
 import aiRoutes from "./routes/ai.js";
 import studyStudioRoutes from "./routes/study-studio.js";
-
+import studyResourcesRoutes from "./routes/study-resources.js";
 
 /* ==========================================
    APPLICATION
@@ -186,6 +186,11 @@ app.use(
   studyStudioRoutes
 );
 
+app.use(
+  "/api/study-studio/resources",
+  aiLimiter,
+  studyResourcesRoutes
+);
 
 /* ==========================================
    404 HANDLER
