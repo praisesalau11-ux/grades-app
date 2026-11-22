@@ -31,8 +31,12 @@ import {
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
-const API_BASE_URL = "https://grades-app-6qgy.onrender.com";
-
+const API_BASE_URL =
+  ["localhost", "127.0.0.1"].includes(window.location.hostname)
+    ? "http://127.0.0.1:3000"
+    : "https://grades-app-6qgy.onrender.com";
+    const STUDY_RESOURCES_ENDPOINT =
+  `${API_BASE_URL}/api/study-studio/resources`;
 const GENERATE_ENDPOINT =
   `${API_BASE_URL}/api/study-studio/generate-questions`;
 
@@ -76,6 +80,11 @@ let selectedFile = null;
 
 let isUploading = false;
 let isGeneratingQuestions = false;
+let isGeneratingDeepStudy = false;
+
+// ASK YOUR PDF STATE
+const askPdfConversations = new Map();
+let isSendingAskPdfMessage = false;
 
 let currentQuestions = [];
 let answeredQuestions = [];
@@ -875,6 +884,18 @@ async function loadMaterials() {
       });
 
 
+// AI DEEP STUDY
+
+const deepStudyButton = document.createElement("button");
+
+deepStudyButton.type = "button";
+deepStudyButton.textContent = "AI Deep Study";
+
+deepStudyButton.addEventListener("click", () => {
+  generateDeepStudy(material, deepStudyButton);
+});
+
+
       // DELETE PDF
 
       const deleteButton = document.createElement("button");
@@ -942,6 +963,7 @@ historyButton.addEventListener("click", () => {
 actions.append(
   openButton,
   generateButton,
+  deepStudyButton,
   savedQuestionsButton,
   historyButton,
   deleteButton
@@ -1016,6 +1038,357 @@ function bytesToBase64(data) {
 
   return btoa(binary);
 }
+
+
+/* ==========================================
+   AI DEEP STUDY
+========================================== */
+
+function getDeepStudyPanel() {
+  let panel = document.getElementById("deepStudyPanel");
+
+  if (panel) return panel;
+
+  panel = document.createElement("section");
+  panel.id = "deepStudyPanel";
+  panel.className = "deep-study-panel";
+  panel.hidden = true;
+
+  const heading = document.createElement("h2");
+  heading.textContent = "AI Deep Study";
+
+  const status = document.createElement("p");
+  status.id = "deepStudyStatus";
+  status.textContent = "";
+
+  const title = document.createElement("h3");
+  title.id = "deepStudyTitle";
+
+  const content = document.createElement("div");
+  content.id = "deepStudyContent";
+  content.style.whiteSpace = "pre-wrap";
+  content.style.lineHeight = "1.8";
+
+  panel.append(heading, status, title, content);
+
+  const main = document.querySelector("main");
+
+  if (main) {
+    main.appendChild(panel);
+  }
+
+  return panel;
+}
+
+
+/* ==========================================
+   SAFE AI DEEP STUDY CONTENT RENDERER
+========================================== */
+
+function renderDeepStudyContent(rawText, container) {
+  container.replaceChildren();
+
+  const lines = String(rawText || "").split(/\r?\n/);
+
+  let paragraphLines = [];
+  let currentList = null;
+  let currentListType = null;
+
+  // Safely render text and **bold** terms.
+  function appendFormattedText(element, text) {
+    const parts = text.split(/(\*\*.*?\*\*)/g);
+
+    for (const part of parts) {
+      if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+        const strong = document.createElement("strong");
+        strong.textContent = part.slice(2, -2);
+        element.appendChild(strong);
+      } else {
+        element.appendChild(document.createTextNode(part));
+      }
+    }
+  }
+
+  function flushParagraph() {
+    if (!paragraphLines.length) return;
+
+    const paragraph = document.createElement("p");
+    appendFormattedText(paragraph, paragraphLines.join(" "));
+    container.appendChild(paragraph);
+
+    paragraphLines = [];
+  }
+
+  function closeList() {
+    currentList = null;
+    currentListType = null;
+  }
+
+  for (const originalLine of lines) {
+    const line = originalLine.trim();
+
+    // Empty line: finish current paragraph or list.
+    if (!line) {
+      flushParagraph();
+      closeList();
+      continue;
+    }
+
+    // Markdown headings.
+    const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
+
+    if (headingMatch) {
+      flushParagraph();
+      closeList();
+
+      const level = headingMatch[1].length;
+      const heading = document.createElement(`h${level + 1}`);
+
+      appendFormattedText(heading, headingMatch[2]);
+      container.appendChild(heading);
+      continue;
+    }
+
+    // Horizontal divider.
+    if (/^(-{3,}|\*{3,})$/.test(line)) {
+      flushParagraph();
+      closeList();
+
+      container.appendChild(document.createElement("hr"));
+      continue;
+    }
+
+    // Bullet points.
+    const bulletMatch = line.match(/^[-*•]\s+(.+)$/);
+
+    if (bulletMatch) {
+      flushParagraph();
+
+      if (currentListType !== "ul") {
+        closeList();
+        currentList = document.createElement("ul");
+        currentListType = "ul";
+        container.appendChild(currentList);
+      }
+
+      const item = document.createElement("li");
+      appendFormattedText(item, bulletMatch[1]);
+      currentList.appendChild(item);
+      continue;
+    }
+
+    // Numbered steps.
+    const numberMatch = line.match(/^\d+[.)]\s+(.+)$/);
+
+    if (numberMatch) {
+      flushParagraph();
+
+      if (currentListType !== "ol") {
+        closeList();
+        currentList = document.createElement("ol");
+        currentListType = "ol";
+        container.appendChild(currentList);
+      }
+
+      const item = document.createElement("li");
+      appendFormattedText(item, numberMatch[1]);
+      currentList.appendChild(item);
+      continue;
+    }
+
+    // Ordinary paragraph text.
+    closeList();
+    paragraphLines.push(line);
+  }
+
+  flushParagraph();
+  closeList();
+}
+
+
+async function generateDeepStudy(material, button) {
+  if (!currentUser) {
+    alert("Please sign in before using Deep Study.");
+    return;
+  }
+
+  if (isGeneratingDeepStudy) return;
+
+  if (!material?.storagePath) {
+    alert("This document has no saved Storage path.");
+    return;
+  }
+
+  isGeneratingDeepStudy = true;
+
+  const originalText = button.textContent;
+
+  button.disabled = true;
+  button.textContent = "Analyzing PDF...";
+
+  const panel = getDeepStudyPanel();
+  const status = document.getElementById("deepStudyStatus");
+  const title = document.getElementById("deepStudyTitle");
+  const content = document.getElementById("deepStudyContent");
+
+  panel.hidden = false;
+  title.textContent = "";
+  content.textContent = "";
+
+  status.textContent = "Downloading your PDF from Firebase Storage...";
+
+  panel.scrollIntoView({
+    behavior: "smooth",
+    block: "start"
+  });
+
+  try {
+    // 1. Retrieve the existing uploaded PDF.
+
+    const fileReference = ref(storage, material.storagePath);
+
+    const bytes = await getBytes(
+      fileReference,
+      MAX_FILE_SIZE
+    );
+
+    if (!bytes || bytes.length === 0) {
+      throw new Error("The saved PDF is empty.");
+    }
+
+    if (bytes.length > MAX_FILE_SIZE) {
+      throw new Error("This PDF exceeds the 5 MB limit.");
+    }
+
+    // 2. Validate the PDF signature.
+
+    const header = new TextDecoder().decode(
+      bytes.slice(0, 5)
+    );
+
+    if (header !== "%PDF-") {
+      throw new Error("The saved document is not a valid PDF.");
+    }
+
+    // 3. Convert the PDF to Base64.
+
+    const pdfBase64 = bytesToBase64(bytes);
+
+    const fileName =
+      material.name ||
+      material.safeFileName ||
+      "study-material.pdf";
+
+    // 4. Retrieve the Firebase authentication token.
+
+    const token = await currentUser.getIdToken(true);
+
+    // 5. Send the PDF to the Deep Study endpoint.
+
+    status.textContent =
+      "GradeFlow AI is reading your PDF and preparing a detailed explanation...";
+
+    const response = await fetch(
+      `${STUDY_RESOURCES_ENDPOINT}/deep-study`,
+      {
+        method: "POST",
+
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+
+        body: JSON.stringify({
+          fileName,
+          pdfBase64,
+          level: "detailed"
+        })
+      }
+    );
+
+    let result;
+
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error(
+        `AI server returned an invalid response. HTTP ${response.status}`
+      );
+    }
+
+    if (!response.ok || !result.success) {
+      throw new Error(
+        result.error ||
+        result.message ||
+        `Deep Study failed. HTTP ${response.status}`
+      );
+    }
+
+    if (!result.content) {
+      throw new Error("The AI returned an empty explanation.");
+    }
+
+    // 6. Display the generated explanation.
+
+    title.textContent = result.title || fileName;
+    renderDeepStudyContent(result.content, content);
+    status.textContent =
+      "Deep Study generated successfully.";
+
+    // 7. Save the generated resource in Firestore.
+
+    try {
+      const resourceRef = doc(
+        collection(
+          db,
+          "users",
+          currentUser.uid,
+          "studyMaterials",
+          material.documentId,
+          "studyResources"
+        )
+      );
+
+      await setDoc(resourceRef, {
+        resourceId: resourceRef.id,
+        materialId: material.documentId,
+        type: "deep-study",
+        title: result.title || fileName,
+        content: result.content,
+        sourceReferences: [],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+
+      status.textContent =
+        "Deep Study generated and saved to your library.";
+
+    } catch (saveError) {
+      console.error("Deep Study save error:", saveError);
+
+      status.textContent =
+        "Deep Study generated, but saving it failed. Check Firestore permissions.";
+    }
+
+    panel.scrollIntoView({
+      behavior: "smooth",
+      block: "start"
+    });
+
+  } catch (error) {
+    console.error("Deep Study error:", error);
+
+    status.textContent =
+      error.message || "Could not generate Deep Study.";
+
+  } finally {
+    isGeneratingDeepStudy = false;
+
+    button.disabled = false;
+    button.textContent = originalText;
+  }
+}
+
 
 /* ==========================================
    GENERATE QUESTIONS
@@ -2346,6 +2719,5 @@ onAuthStateChanged(auth, user => {
   }
 
   currentUser = user;
-
   loadMaterials();
 });
