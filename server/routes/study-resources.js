@@ -169,6 +169,33 @@ function cleanString(value, maxLength = 4000) {
         : "";
 }
 
+function formatConversationHistory(history) {
+    if (!Array.isArray(history)) return "";
+
+    return history
+        .slice(-8)
+        .map((message) => {
+            if (!message || typeof message !== "object") {
+                return "";
+            }
+
+            const role =
+                message.role === "user"
+                    ? "Student"
+                    : message.role === "assistant"
+                        ? "Assistant"
+                        : "";
+
+            const content = cleanString(message.content, 2000);
+
+            if (!role || !content) return "";
+
+            return `${role}: ${content}`;
+        })
+        .filter(Boolean)
+        .join("\n\n");
+}
+
 function validatePdf(pdfBase64) {
     if (
         typeof pdfBase64 !== "string" ||
@@ -228,6 +255,11 @@ router.post("/:feature", async (req, res) => {
             4000
         );
 
+const conversationHistoryText =
+    req.params.feature === "ask"
+        ? formatConversationHistory(req.body?.conversationHistory)
+        : "";
+
         const level = cleanString(
             req.body?.level,
             30
@@ -269,11 +301,15 @@ router.post("/:feature", async (req, res) => {
             `PDF filename: ${fileName}`,
             `Explanation level: ${level || "Detailed"}`,
             "",
-            feature.instruction,
-            "",
-            userPrompt
-                ? `Student's request or question:\n${userPrompt}`
-                : "",
+           feature.instruction,
+"",
+conversationHistoryText
+    ? `Previous conversation (use this only as context):\n${conversationHistoryText}`
+    : "",
+"",
+userPrompt
+    ? `Student's latest question:\n${userPrompt}`
+    : "",
             additionalContext
                 ? `Additional student information:\n${additionalContext}`
                 : "",
