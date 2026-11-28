@@ -1,4 +1,3 @@
-
 import { auth, db, storage } from "./firebase.js";
 
 import {
@@ -35,8 +34,10 @@ const API_BASE_URL =
   ["localhost", "127.0.0.1"].includes(window.location.hostname)
     ? "http://127.0.0.1:3000"
     : "https://grades-app-6qgy.onrender.com";
-    const STUDY_RESOURCES_ENDPOINT =
+
+const STUDY_RESOURCES_ENDPOINT =
   `${API_BASE_URL}/api/study-studio/resources`;
+
 const GENERATE_ENDPOINT =
   `${API_BASE_URL}/api/study-studio/generate-questions`;
 
@@ -85,6 +86,11 @@ let isGeneratingDeepStudy = false;
 // ASK YOUR PDF STATE
 const askPdfConversations = new Map();
 let isSendingAskPdfMessage = false;
+let currentAskPdfMaterial = null;
+let askPdfRecognition = null;
+let isAskPdfListening = false;
+let currentAskPdfChatId = null;
+let currentAskPdfMessages = [];
 
 let currentQuestions = [];
 let answeredQuestions = [];
@@ -108,6 +114,7 @@ let examCurrentIndex = 0;
 let examAnswers = {};
 let examMarkedQuestions = new Set();
 let examSubmitted = false;
+
 
 /* ==========================================
    HELPERS
@@ -346,7 +353,6 @@ async function uploadPdf() {
 uploadButton.addEventListener("click", uploadPdf);
 
 
-
 /* ==========================================
    STUDY SETS AND SESSION PERSISTENCE
 ========================================== */
@@ -429,14 +435,14 @@ async function loadLatestQuestionSet(material, button) {
     questionSection.hidden = false;
 
     showGenerationComplete(
-  data.questions,
-  material.name || data.materialName || "Study material",
-  {
-    materialId: material.documentId,
-    setId: savedSet.id,
-    saved: true
-  }
-);
+      data.questions,
+      material.name || data.materialName || "Study material",
+      {
+        materialId: material.documentId,
+        setId: savedSet.id,
+        saved: true
+      }
+    );
 
     questionSection.scrollIntoView({
       behavior: "smooth",
@@ -472,7 +478,7 @@ async function saveCompletedStudySession() {
 
   sessionSaved = true;
 
- const totalQuestions = currentQuestions.length;
+  const totalQuestions = currentQuestions.length;
 
   const correctCount = answeredQuestions.filter(
     answer => answer.correct
@@ -726,6 +732,7 @@ async function loadStudyHistory(material, button) {
   }
 }
 
+
 /* ==========================================
    DELETE SAVED STUDY RECORDS
 ========================================== */
@@ -766,6 +773,7 @@ async function deleteStudyMaterialRecords(materialId) {
 
   await Promise.all(deletions);
 }
+
 
 /* ==========================================
    LOAD STUDY MATERIALS
@@ -809,9 +817,10 @@ async function loadMaterials() {
 
     snapshot.forEach(documentSnapshot => {
       const material = {
-  ...documentSnapshot.data(),
-  documentId: documentSnapshot.id
-};
+        ...documentSnapshot.data(),
+        documentId: documentSnapshot.id
+      };
+
       const card = document.createElement("article");
       card.className = "document-card";
 
@@ -884,16 +893,28 @@ async function loadMaterials() {
       });
 
 
-// AI DEEP STUDY
+      // AI DEEP STUDY
 
-const deepStudyButton = document.createElement("button");
+      const deepStudyButton = document.createElement("button");
 
-deepStudyButton.type = "button";
-deepStudyButton.textContent = "AI Deep Study";
+      deepStudyButton.type = "button";
+      deepStudyButton.textContent = "AI Deep Study";
 
-deepStudyButton.addEventListener("click", () => {
-  generateDeepStudy(material, deepStudyButton);
-});
+      deepStudyButton.addEventListener("click", () => {
+        generateDeepStudy(material, deepStudyButton);
+      });
+
+
+      // ASK YOUR PDF
+
+      const askPdfButton = document.createElement("button");
+
+      askPdfButton.type = "button";
+      askPdfButton.textContent = "Ask Your PDF";
+
+      askPdfButton.addEventListener("click", () => {
+        openAskPdf(material, askPdfButton);
+      });
 
 
       // DELETE PDF
@@ -918,15 +939,15 @@ deepStudyButton.addEventListener("click", () => {
 
           await deleteObject(fileReference);
 
-await deleteStudyMaterialRecords(documentSnapshot.id);
+          await deleteStudyMaterialRecords(documentSnapshot.id);
 
-await deleteDoc(doc(
-  db,
-  "users",
-  currentUser.uid,
-  "studyMaterials",
-  documentSnapshot.id
-));
+          await deleteDoc(doc(
+            db,
+            "users",
+            currentUser.uid,
+            "studyMaterials",
+            documentSnapshot.id
+          ));
 
           await loadMaterials();
 
@@ -940,34 +961,39 @@ await deleteDoc(doc(
         }
       });
 
+
       // STUDY SAVED QUESTIONS
-const savedQuestionsButton = document.createElement("button");
 
-savedQuestionsButton.type = "button";
-savedQuestionsButton.textContent = "Study Saved Set";
+      const savedQuestionsButton = document.createElement("button");
 
-savedQuestionsButton.addEventListener("click", () => {
-  loadLatestQuestionSet(material, savedQuestionsButton);
-});
+      savedQuestionsButton.type = "button";
+      savedQuestionsButton.textContent = "Study Saved Set";
 
-// STUDY HISTORY
-const historyButton = document.createElement("button");
+      savedQuestionsButton.addEventListener("click", () => {
+        loadLatestQuestionSet(material, savedQuestionsButton);
+      });
 
-historyButton.type = "button";
-historyButton.textContent = "History";
 
-historyButton.addEventListener("click", () => {
-  loadStudyHistory(material, historyButton);
-});
+      // STUDY HISTORY
 
-actions.append(
-  openButton,
-  generateButton,
-  deepStudyButton,
-  savedQuestionsButton,
-  historyButton,
-  deleteButton
-);
+      const historyButton = document.createElement("button");
+
+      historyButton.type = "button";
+      historyButton.textContent = "History";
+
+      historyButton.addEventListener("click", () => {
+        loadStudyHistory(material, historyButton);
+      });
+
+      actions.append(
+        openButton,
+        generateButton,
+        deepStudyButton,
+        askPdfButton,
+        savedQuestionsButton,
+        historyButton,
+        deleteButton
+      );
 
       card.append(top, actions);
 
@@ -986,35 +1012,24 @@ actions.append(
 refreshButton.addEventListener("click", loadMaterials);
 
 
-
 /* ==========================================
    CONVERT PDF BYTES TO BASE64
 ========================================== */
 
-
 function bytesToBase64(data) {
   let bytes;
 
-  // Handle Firebase Uint8Array
   if (data instanceof Uint8Array) {
     bytes = data;
-  }
-
-  // Handle ArrayBuffer
-  else if (data instanceof ArrayBuffer) {
+  } else if (data instanceof ArrayBuffer) {
     bytes = new Uint8Array(data);
-  }
-
-  // Handle other typed-array views
-  else if (ArrayBuffer.isView(data)) {
+  } else if (ArrayBuffer.isView(data)) {
     bytes = new Uint8Array(
       data.buffer,
       data.byteOffset,
       data.byteLength
     );
-  }
-
-  else {
+  } else {
     throw new Error(
       `Unsupported PDF data type: ${Object.prototype.toString.call(data)}`
     );
@@ -1082,6 +1097,802 @@ function getDeepStudyPanel() {
 
 
 /* ==========================================
+   ASK YOUR PDF — PERSISTENT CHAT SYSTEM
+========================================== */
+
+function getAskPdfChatsRef() {
+  if (!currentUser || !currentAskPdfMaterial?.documentId) {
+    throw new Error("No signed-in user or PDF selected.");
+  }
+
+  return collection(
+    db,
+    "users",
+    currentUser.uid,
+    "studyMaterials",
+    currentAskPdfMaterial.documentId,
+    "askPdfChats"
+  );
+}
+
+
+function getAskPdfChatRef(chatId) {
+  if (!chatId) throw new Error("A conversation ID is required.");
+  return doc(getAskPdfChatsRef(), chatId);
+}
+
+
+function getAskPdfMessagesRef(chatId) {
+  return collection(getAskPdfChatRef(chatId), "messages");
+}
+
+
+function getAskPdfPanel() {
+  let panel = document.getElementById("askPdfPanel");
+  if (panel) return panel;
+
+  panel = document.createElement("section");
+  panel.id = "askPdfPanel";
+  panel.className = "ask-pdf-panel";
+  panel.hidden = true;
+
+  panel.innerHTML = `
+    <div class="ask-pdf-header">
+      <div>
+        <span class="ask-pdf-label">GRADEFLOW AI</span>
+        <h2>Ask Your PDF</h2>
+        <p id="askPdfFileName"></p>
+      </div>
+      <button type="button" id="askPdfNewChat">+ New Chat</button>
+    </div>
+
+    <div class="ask-pdf-workspace">
+      <aside class="ask-pdf-sidebar">
+        <h3>Your conversations</h3>
+        <div id="askPdfChatList" class="ask-pdf-chat-list"></div>
+      </aside>
+
+      <div class="ask-pdf-chat-area">
+        <div id="askPdfMessages" class="ask-pdf-messages" aria-live="polite"></div>
+     <form id="askPdfForm" class="ask-pdf-form">
+  <textarea id="askPdfInput"
+    placeholder="Ask a question about this PDF..."
+    rows="2" maxlength="3000" required></textarea>
+
+  <button
+    type="button"
+    id="askPdfMic"
+    aria-label="Start voice input"
+    title="Speak your question">
+    🎙️
+  </button>
+
+  <button type="submit" id="askPdfSend">Send</button>
+</form>
+      </div>
+    </div>
+
+    <p class="ask-pdf-status" id="askPdfStatus" aria-live="polite"></p>
+  `;
+
+  document.querySelector("main")?.appendChild(panel);
+
+  panel.querySelector("#askPdfForm").addEventListener("submit", event => {
+    event.preventDefault();
+
+    const input = panel.querySelector("#askPdfInput");
+    const question = input.value.trim();
+
+    if (question) sendAskPdfMessage(question);
+  });
+
+  panel.querySelector("#askPdfNewChat").addEventListener("click", () => {
+    createAskPdfChat();
+  });
+
+panel.querySelector("#askPdfMic").addEventListener("click", () => {
+  toggleAskPdfVoiceInput();
+});
+
+  return panel;
+}
+
+/* ==========================================
+   ASK YOUR PDF — VOICE INPUT
+========================================== */
+
+function toggleAskPdfVoiceInput() {
+  const panel = getAskPdfPanel();
+  const micButton = panel.querySelector("#askPdfMic");
+  const input = panel.querySelector("#askPdfInput");
+  const status = panel.querySelector("#askPdfStatus");
+
+  // Stop recording if the microphone is already active.
+  if (isAskPdfListening && askPdfRecognition) {
+    askPdfRecognition.stop();
+    return;
+  }
+
+  const SpeechRecognition =
+    window.SpeechRecognition ||
+    window.webkitSpeechRecognition;
+
+  // Check browser support.
+  if (!SpeechRecognition) {
+    status.textContent =
+      "Voice input is not supported in this browser. Try Chrome or Edge.";
+    return;
+  }
+
+  try {
+    askPdfRecognition = new SpeechRecognition();
+
+    askPdfRecognition.lang = "en-US";
+    askPdfRecognition.continuous = false;
+    askPdfRecognition.interimResults = true;
+    askPdfRecognition.maxAlternatives = 1;
+
+    let finalTranscript = "";
+
+    askPdfRecognition.onstart = () => {
+      isAskPdfListening = true;
+
+      micButton.textContent = "⏹️";
+      micButton.classList.add("is-listening");
+      micButton.title = "Stop voice input";
+      micButton.setAttribute("aria-label", "Stop voice input");
+
+      status.textContent = "Listening... Speak your question.";
+    };
+
+    askPdfRecognition.onresult = event => {
+      let interimTranscript = "";
+
+      for (
+        let i = event.resultIndex;
+        i < event.results.length;
+        i++
+      ) {
+        const transcript = event.results[i][0].transcript;
+
+        if (event.results[i].isFinal) {
+          finalTranscript += transcript + " ";
+        } else {
+          interimTranscript += transcript;
+        }
+      }
+
+      const spokenText =
+        (finalTranscript + interimTranscript).trim();
+
+      if (spokenText) {
+        input.value = spokenText;
+      }
+    };
+
+    askPdfRecognition.onerror = event => {
+      console.error("Ask Your PDF voice error:", event.error);
+
+      const errors = {
+        "not-allowed": "Microphone permission denied. Allow microphone access in your browser.",
+        "no-speech": "No speech detected. Try speaking again.",
+        "audio-capture": "No microphone was detected.",
+        "network": "Voice recognition encountered a network error."
+      };
+
+      status.textContent =
+        errors[event.error] ||
+        "Voice input failed. Please try again.";
+    };
+
+    askPdfRecognition.onend = () => {
+      isAskPdfListening = false;
+
+      micButton.textContent = "🎙️";
+      micButton.classList.remove("is-listening");
+      micButton.title = "Speak your question";
+      micButton.setAttribute("aria-label", "Start voice input");
+
+      if (finalTranscript.trim()) {
+        input.value = finalTranscript.trim();
+        status.textContent =
+          "Voice input added. Review your question and press Send.";
+      }
+
+      input.focus();
+      askPdfRecognition = null;
+    };
+
+    askPdfRecognition.start();
+
+  } catch (error) {
+    console.error("Could not start voice input:", error);
+
+    status.textContent =
+      "Could not start the microphone. Check browser permissions.";
+
+    isAskPdfListening = false;
+    askPdfRecognition = null;
+  }
+}
+
+
+/* Create a separate Firestore conversation for the selected PDF. */
+
+async function createAskPdfChat() {
+  if (!currentUser || !currentAskPdfMaterial || isSendingAskPdfMessage) return;
+
+  const panel = getAskPdfPanel();
+  const status = panel.querySelector("#askPdfStatus");
+
+  try {
+    const chatRef = doc(getAskPdfChatsRef());
+
+    await setDoc(chatRef, {
+      chatId: chatRef.id,
+      title: "New chat",
+      pinned: false,
+      materialId: currentAskPdfMaterial.documentId,
+      fileName: currentAskPdfMaterial.name || "Study material",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+
+    currentAskPdfChatId = chatRef.id;
+    currentAskPdfMessages = [];
+
+    renderAskPdfMessages();
+    await loadAskPdfChats();
+
+    status.textContent = "New conversation created.";
+    panel.querySelector("#askPdfInput")?.focus();
+
+  } catch (error) {
+    console.error("Create Ask Your PDF chat error:", error);
+
+    status.textContent =
+      error.message || "Could not create a new conversation. Check Firestore permissions.";
+  }
+}
+
+
+/* Load the saved conversation list. Pinned chats display first. */
+
+async function loadAskPdfChats() {
+  if (!currentUser || !currentAskPdfMaterial) return [];
+
+  const list = getAskPdfPanel().querySelector("#askPdfChatList");
+  list.replaceChildren();
+
+  try {
+    const chatsQuery = query(
+      getAskPdfChatsRef(),
+      orderBy("updatedAt", "desc")
+    );
+
+    const snapshot = await getDocs(chatsQuery);
+
+    const chats = snapshot.docs.map(item => ({
+      id: item.id,
+      ...item.data()
+    }));
+
+    const displayChats = [...chats].sort((a, b) =>
+      Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
+    );
+
+    if (!displayChats.length) {
+      const empty = document.createElement("p");
+      empty.className = "empty-state";
+      empty.textContent = "No conversations yet.";
+      list.appendChild(empty);
+      return chats;
+    }
+
+    displayChats.forEach(chat => {
+      const item = document.createElement("article");
+      item.className = "ask-pdf-chat-item";
+
+      if (chat.id === currentAskPdfChatId) {
+        item.classList.add("active");
+      }
+
+      const openButton = document.createElement("button");
+      openButton.type = "button";
+      openButton.className = "ask-pdf-chat-open";
+      openButton.textContent =
+        `${chat.pinned ? "📌 " : ""}${chat.title || "Untitled chat"}`;
+
+      openButton.addEventListener("click", () => {
+        openAskPdfChat(chat.id);
+      });
+
+      const actions = document.createElement("div");
+      actions.className = "ask-pdf-chat-actions";
+
+      const renameButton = document.createElement("button");
+      renameButton.type = "button";
+      renameButton.textContent = "Rename";
+
+      renameButton.addEventListener("click", () => {
+        renameAskPdfChat(chat.id, chat.title || "");
+      });
+
+      const pinButton = document.createElement("button");
+      pinButton.type = "button";
+      pinButton.textContent = chat.pinned ? "Unpin" : "Pin";
+
+      pinButton.addEventListener("click", () => {
+        toggleAskPdfChatPin(chat.id, !chat.pinned);
+      });
+
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.textContent = "Delete";
+
+      deleteButton.addEventListener("click", () => {
+        deleteAskPdfChat(chat.id);
+      });
+
+      actions.append(renameButton, pinButton, deleteButton);
+      item.append(openButton, actions);
+      list.appendChild(item);
+    });
+
+    return chats;
+
+  } catch (error) {
+    console.error("Load Ask Your PDF chats error:", error);
+
+    const message = document.createElement("p");
+    message.textContent =
+      "Could not load conversations. Check Firestore permissions.";
+
+    list.appendChild(message);
+
+    return [];
+  }
+}
+
+
+/* Load all messages belonging to one saved conversation. */
+
+async function openAskPdfChat(chatId) {
+  if (!currentUser || !currentAskPdfMaterial || isSendingAskPdfMessage) return;
+
+  const panel = getAskPdfPanel();
+  const status = panel.querySelector("#askPdfStatus");
+
+  try {
+    status.textContent = "Loading conversation...";
+
+    const messagesQuery = query(
+      getAskPdfMessagesRef(chatId),
+      orderBy("createdAt", "asc")
+    );
+
+    const snapshot = await getDocs(messagesQuery);
+
+    currentAskPdfChatId = chatId;
+
+    currentAskPdfMessages = snapshot.docs.map(item => ({
+      id: item.id,
+      ...item.data()
+    }));
+
+    renderAskPdfMessages();
+    await loadAskPdfChats();
+
+    status.textContent = "Conversation loaded.";
+
+  } catch (error) {
+    console.error("Open Ask Your PDF chat error:", error);
+
+    status.textContent =
+      error.message || "Could not load this conversation.";
+  }
+}
+
+
+/* Persist one message and update the chat's activity timestamp/title. */
+
+async function saveAskPdfMessage(role, content) {
+  if (!currentAskPdfChatId) {
+    throw new Error("Create or select a conversation first.");
+  }
+
+  const chatId = currentAskPdfChatId;
+  const messageRef = doc(getAskPdfMessagesRef(chatId));
+
+  await setDoc(messageRef, {
+    messageId: messageRef.id,
+    role,
+    content,
+    createdAt: serverTimestamp()
+  });
+
+  currentAskPdfMessages.push({
+    id: messageRef.id,
+    role,
+    content
+  });
+
+  const chatUpdate = {
+    updatedAt: serverTimestamp()
+  };
+
+  if (
+    role === "user" &&
+    currentAskPdfMessages.filter(message => message.role === "user").length === 1
+  ) {
+    chatUpdate.title = content.slice(0, 55);
+  }
+
+  await setDoc(
+    getAskPdfChatRef(chatId),
+    chatUpdate,
+    { merge: true }
+  );
+
+  renderAskPdfMessages();
+  await loadAskPdfChats();
+}
+
+
+async function renameAskPdfChat(chatId, oldTitle) {
+  const newTitle = window.prompt(
+    "Enter a new conversation name:",
+    oldTitle
+  );
+
+  if (newTitle === null) return;
+
+  const title = newTitle.trim();
+
+  if (!title || title.length > 80) {
+    window.alert("Enter a title between 1 and 80 characters.");
+    return;
+  }
+
+  try {
+    await setDoc(
+      getAskPdfChatRef(chatId),
+      {
+        title,
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
+
+    await loadAskPdfChats();
+
+  } catch (error) {
+    console.error("Rename chat error:", error);
+
+    window.alert(
+      "Could not rename this conversation. Check Firestore permissions."
+    );
+  }
+}
+
+
+async function toggleAskPdfChatPin(chatId, pinned) {
+  try {
+    await setDoc(
+      getAskPdfChatRef(chatId),
+      {
+        pinned,
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
+
+    await loadAskPdfChats();
+
+  } catch (error) {
+    console.error("Pin chat error:", error);
+
+    window.alert(
+      "Could not update this conversation. Check Firestore permissions."
+    );
+  }
+}
+
+
+async function deleteAskPdfChat(chatId) {
+  if (isSendingAskPdfMessage) return;
+
+  if (!window.confirm(
+    "Permanently delete this conversation and all its messages?"
+  )) {
+    return;
+  }
+
+  try {
+    const messagesSnapshot = await getDocs(
+      getAskPdfMessagesRef(chatId)
+    );
+
+    await Promise.all(
+      messagesSnapshot.docs.map(item => deleteDoc(item.ref))
+    );
+
+    await deleteDoc(getAskPdfChatRef(chatId));
+
+    if (currentAskPdfChatId === chatId) {
+      currentAskPdfChatId = null;
+      currentAskPdfMessages = [];
+      renderAskPdfMessages();
+    }
+
+    const chats = await loadAskPdfChats();
+
+    if (!currentAskPdfChatId && chats.length) {
+      await openAskPdfChat(chats[0].id);
+    } else if (!currentAskPdfChatId) {
+      await createAskPdfChat();
+    }
+
+    getAskPdfPanel().querySelector("#askPdfStatus").textContent =
+      "Conversation deleted.";
+
+  } catch (error) {
+    console.error("Delete chat error:", error);
+
+    window.alert(
+      "Could not delete this conversation. Check Firestore permissions."
+    );
+  }
+}
+
+
+function renderAskPdfMessages() {
+  const panel = getAskPdfPanel();
+  const container = panel.querySelector("#askPdfMessages");
+
+  container.replaceChildren();
+
+  if (!currentAskPdfChatId || currentAskPdfMessages.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "ask-pdf-empty";
+
+    const heading = document.createElement("h3");
+    heading.textContent = "What would you like to understand?";
+
+    const description = document.createElement("p");
+    description.textContent =
+      "Ask questions about this PDF. Your conversations are saved.";
+
+    empty.append(heading, description);
+    container.appendChild(empty);
+
+    return;
+  }
+
+  currentAskPdfMessages.forEach(message => {
+    const bubble = document.createElement("div");
+
+    bubble.className = message.role === "user"
+      ? "ask-pdf-message user-message"
+      : "ask-pdf-message assistant-message";
+
+    const label = document.createElement("strong");
+    label.textContent =
+      message.role === "user" ? "You" : "GradeFlow AI";
+
+    const content = document.createElement("p");
+    content.textContent = message.content || "";
+
+    bubble.append(label, content);
+    container.appendChild(bubble);
+  });
+
+  container.scrollTop = container.scrollHeight;
+}
+
+
+async function openAskPdf(material, button) {
+  if (!currentUser) {
+    window.alert("Please sign in before using Ask Your PDF.");
+    return;
+  }
+
+  if (!material?.documentId || !material?.storagePath) {
+    window.alert("This PDF is missing its saved document information.");
+    return;
+  }
+
+  const originalText = button.textContent;
+
+  button.disabled = true;
+  button.textContent = "Opening...";
+
+  const panel = getAskPdfPanel();
+  const status = panel.querySelector("#askPdfStatus");
+
+  try {
+    currentAskPdfMaterial = material;
+    currentAskPdfChatId = null;
+    currentAskPdfMessages = [];
+
+    panel.hidden = false;
+
+    panel.querySelector("#askPdfFileName").textContent =
+      material.name || "Study material";
+
+    status.textContent = "Preparing your PDF...";
+
+    let pdfCache = askPdfConversations.get(material.documentId);
+
+    if (!pdfCache) {
+      pdfCache = {
+        pdfBase64: null,
+        fileName: material.name || "study-material.pdf"
+      };
+
+      askPdfConversations.set(material.documentId, pdfCache);
+    }
+
+    if (!pdfCache.pdfBase64) {
+      const bytes = await getBytes(
+        ref(storage, material.storagePath),
+        MAX_FILE_SIZE
+      );
+
+      if (!bytes || bytes.length === 0 || bytes.length > MAX_FILE_SIZE) {
+        throw new Error("The PDF is empty or exceeds the 5 MB limit.");
+      }
+
+      const header = new TextDecoder().decode(bytes.slice(0, 5));
+
+      if (header !== "%PDF-") {
+        throw new Error("This document is not a valid PDF.");
+      }
+
+      pdfCache.pdfBase64 = bytesToBase64(bytes);
+    }
+
+    const chats = await loadAskPdfChats();
+
+    if (chats.length) {
+      await openAskPdfChat(chats[0].id);
+    } else {
+      await createAskPdfChat();
+    }
+
+    status.textContent = "Your PDF is ready.";
+
+    panel.scrollIntoView({
+      behavior: "smooth",
+      block: "start"
+    });
+
+    panel.querySelector("#askPdfInput")?.focus();
+
+  } catch (error) {
+    console.error("Open Ask Your PDF error:", error);
+
+    status.textContent =
+      error.message || "Could not prepare this PDF.";
+
+  } finally {
+    button.disabled = false;
+    button.textContent = originalText;
+  }
+}
+
+
+async function sendAskPdfMessage(question) {
+  if (!currentUser || !currentAskPdfMaterial || isSendingAskPdfMessage) return;
+
+  const panel = getAskPdfPanel();
+
+  const input = panel.querySelector("#askPdfInput");
+  const sendButton = panel.querySelector("#askPdfSend");
+  const status = panel.querySelector("#askPdfStatus");
+
+  const pdfCache = askPdfConversations.get(
+    currentAskPdfMaterial.documentId
+  );
+
+  if (!pdfCache?.pdfBase64) {
+    status.textContent = "Open the PDF again before asking questions.";
+    return;
+  }
+
+  if (!currentAskPdfChatId) {
+    await createAskPdfChat();
+  }
+
+  if (!currentAskPdfChatId) return;
+
+  isSendingAskPdfMessage = true;
+
+  sendButton.disabled = true;
+  input.disabled = true;
+  sendButton.textContent = "Thinking...";
+
+  const previousMessages = currentAskPdfMessages
+    .slice(-8)
+    .map(message => ({
+      role: message.role,
+      content: message.content
+    }));
+
+  try {
+    await saveAskPdfMessage("user", question);
+
+    status.textContent =
+      "GradeFlow AI is reading your question...";
+
+    const token = await currentUser.getIdToken(true);
+
+    const response = await fetch(
+      `${STUDY_RESOURCES_ENDPOINT}/ask`,
+      {
+        method: "POST",
+
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+
+        body: JSON.stringify({
+          fileName: pdfCache.fileName,
+          pdfBase64: pdfCache.pdfBase64,
+          prompt: question,
+          level: "detailed",
+          conversationHistory: previousMessages
+        })
+      }
+    );
+
+    let result;
+
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error(
+        `The AI server returned an invalid response. HTTP ${response.status}`
+      );
+    }
+
+    if (!response.ok || !result.success) {
+      throw new Error(
+        result.error || `Ask Your PDF failed. HTTP ${response.status}`
+      );
+    }
+
+    if (!result.content) {
+      throw new Error("The AI returned an empty answer.");
+    }
+
+    await saveAskPdfMessage("assistant", result.content);
+
+    input.value = "";
+
+    status.textContent =
+      "Answer generated and conversation saved.";
+
+  } catch (error) {
+    console.error("Ask Your PDF error:", error);
+
+    status.textContent =
+      error.message || "Could not send your question.";
+
+  } finally {
+    isSendingAskPdfMessage = false;
+
+    sendButton.disabled = false;
+    input.disabled = false;
+    sendButton.textContent = "Send";
+
+    input.focus();
+  }
+}
+
+
+/* ==========================================
    SAFE AI DEEP STUDY CONTENT RENDERER
 ========================================== */
 
@@ -1094,12 +1905,15 @@ function renderDeepStudyContent(rawText, container) {
   let currentList = null;
   let currentListType = null;
 
-  // Safely render text and **bold** terms.
   function appendFormattedText(element, text) {
     const parts = text.split(/(\*\*.*?\*\*)/g);
 
     for (const part of parts) {
-      if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      if (
+        part.startsWith("**") &&
+        part.endsWith("**") &&
+        part.length > 4
+      ) {
         const strong = document.createElement("strong");
         strong.textContent = part.slice(2, -2);
         element.appendChild(strong);
@@ -1113,9 +1927,13 @@ function renderDeepStudyContent(rawText, container) {
     if (!paragraphLines.length) return;
 
     const paragraph = document.createElement("p");
-    appendFormattedText(paragraph, paragraphLines.join(" "));
-    container.appendChild(paragraph);
 
+    appendFormattedText(
+      paragraph,
+      paragraphLines.join(" ")
+    );
+
+    container.appendChild(paragraph);
     paragraphLines = [];
   }
 
@@ -1127,14 +1945,12 @@ function renderDeepStudyContent(rawText, container) {
   for (const originalLine of lines) {
     const line = originalLine.trim();
 
-    // Empty line: finish current paragraph or list.
     if (!line) {
       flushParagraph();
       closeList();
       continue;
     }
 
-    // Markdown headings.
     const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
 
     if (headingMatch) {
@@ -1146,19 +1962,19 @@ function renderDeepStudyContent(rawText, container) {
 
       appendFormattedText(heading, headingMatch[2]);
       container.appendChild(heading);
+
       continue;
     }
 
-    // Horizontal divider.
     if (/^(-{3,}|\*{3,})$/.test(line)) {
       flushParagraph();
       closeList();
 
       container.appendChild(document.createElement("hr"));
+
       continue;
     }
 
-    // Bullet points.
     const bulletMatch = line.match(/^[-*•]\s+(.+)$/);
 
     if (bulletMatch) {
@@ -1166,18 +1982,21 @@ function renderDeepStudyContent(rawText, container) {
 
       if (currentListType !== "ul") {
         closeList();
+
         currentList = document.createElement("ul");
         currentListType = "ul";
+
         container.appendChild(currentList);
       }
 
       const item = document.createElement("li");
+
       appendFormattedText(item, bulletMatch[1]);
       currentList.appendChild(item);
+
       continue;
     }
 
-    // Numbered steps.
     const numberMatch = line.match(/^\d+[.)]\s+(.+)$/);
 
     if (numberMatch) {
@@ -1185,18 +2004,21 @@ function renderDeepStudyContent(rawText, container) {
 
       if (currentListType !== "ol") {
         closeList();
+
         currentList = document.createElement("ol");
         currentListType = "ol";
+
         container.appendChild(currentList);
       }
 
       const item = document.createElement("li");
+
       appendFormattedText(item, numberMatch[1]);
       currentList.appendChild(item);
+
       continue;
     }
 
-    // Ordinary paragraph text.
     closeList();
     paragraphLines.push(line);
   }
@@ -1227,15 +2049,18 @@ async function generateDeepStudy(material, button) {
   button.textContent = "Analyzing PDF...";
 
   const panel = getDeepStudyPanel();
+
   const status = document.getElementById("deepStudyStatus");
   const title = document.getElementById("deepStudyTitle");
   const content = document.getElementById("deepStudyContent");
 
   panel.hidden = false;
+
   title.textContent = "";
   content.textContent = "";
 
-  status.textContent = "Downloading your PDF from Firebase Storage...";
+  status.textContent =
+    "Downloading your PDF from Firebase Storage...";
 
   panel.scrollIntoView({
     behavior: "smooth",
@@ -1243,8 +2068,6 @@ async function generateDeepStudy(material, button) {
   });
 
   try {
-    // 1. Retrieve the existing uploaded PDF.
-
     const fileReference = ref(storage, material.storagePath);
 
     const bytes = await getBytes(
@@ -1260,8 +2083,6 @@ async function generateDeepStudy(material, button) {
       throw new Error("This PDF exceeds the 5 MB limit.");
     }
 
-    // 2. Validate the PDF signature.
-
     const header = new TextDecoder().decode(
       bytes.slice(0, 5)
     );
@@ -1270,8 +2091,6 @@ async function generateDeepStudy(material, button) {
       throw new Error("The saved document is not a valid PDF.");
     }
 
-    // 3. Convert the PDF to Base64.
-
     const pdfBase64 = bytesToBase64(bytes);
 
     const fileName =
@@ -1279,11 +2098,7 @@ async function generateDeepStudy(material, button) {
       material.safeFileName ||
       "study-material.pdf";
 
-    // 4. Retrieve the Firebase authentication token.
-
     const token = await currentUser.getIdToken(true);
-
-    // 5. Send the PDF to the Deep Study endpoint.
 
     status.textContent =
       "GradeFlow AI is reading your PDF and preparing a detailed explanation...";
@@ -1328,14 +2143,12 @@ async function generateDeepStudy(material, button) {
       throw new Error("The AI returned an empty explanation.");
     }
 
-    // 6. Display the generated explanation.
-
     title.textContent = result.title || fileName;
+
     renderDeepStudyContent(result.content, content);
+
     status.textContent =
       "Deep Study generated successfully.";
-
-    // 7. Save the generated resource in Firestore.
 
     try {
       const resourceRef = doc(
@@ -1425,24 +2238,21 @@ async function generateQuestions(material, button) {
       throw new Error("This document has no saved Storage path.");
     }
 
-    // Download saved PDF from Firebase Storage.
+    const downloadedData = await getBytes(
+      ref(storage, material.storagePath),
+      MAX_FILE_SIZE
+    );
 
-    const fileReference = ref(storage, material.storagePath);
-const downloadedData = await getBytes(
-  ref(storage, material.storagePath),
-  MAX_FILE_SIZE
-);
+    console.log("Firebase PDF download:", {
+      type: Object.prototype.toString.call(downloadedData),
+      constructor: downloadedData?.constructor?.name,
+      isArrayBuffer: downloadedData instanceof ArrayBuffer,
+      isUint8Array: downloadedData instanceof Uint8Array,
+      byteLength: downloadedData?.byteLength,
+      length: downloadedData?.length
+    });
 
-console.log("Firebase PDF download:", {
-  type: Object.prototype.toString.call(downloadedData),
-  constructor: downloadedData?.constructor?.name,
-  isArrayBuffer: downloadedData instanceof ArrayBuffer,
-  isUint8Array: downloadedData instanceof Uint8Array,
-  byteLength: downloadedData?.byteLength,
-  length: downloadedData?.length
-});
-
-const bytes = downloadedData;
+    const bytes = downloadedData;
 
     if (!bytes || bytes.length === 0) {
       throw new Error("The saved PDF is empty.");
@@ -1452,8 +2262,6 @@ const bytes = downloadedData;
       throw new Error("This PDF exceeds the 5 MB limit.");
     }
 
-    // Validate actual PDF signature.
-
     const header = new TextDecoder().decode(
       bytes.slice(0, 5)
     );
@@ -1462,38 +2270,31 @@ const bytes = downloadedData;
       throw new Error("The saved document is not a valid PDF.");
     }
 
-    // Convert PDF to Base64.
+    let pdfBase64;
 
-  
-let pdfBase64;
+    try {
+      pdfBase64 = bytesToBase64(bytes);
 
-try {
-  pdfBase64 = bytesToBase64(bytes);
+      console.log("PDF conversion successful:", {
+        originalBytes: bytes.length,
+        base64Characters: pdfBase64.length,
+        base64Type: typeof pdfBase64
+      });
 
-  console.log("PDF conversion successful:", {
-    originalBytes: bytes.length,
-    base64Characters: pdfBase64.length,
-    base64Type: typeof pdfBase64
-  });
+    } catch (conversionError) {
+      console.error("PDF Base64 conversion failed:", conversionError);
 
-} catch (conversionError) {
-  console.error("PDF Base64 conversion failed:", conversionError);
-
-  throw new Error(
-    `PDF conversion failed: ${conversionError.message}`
-  );
-}
+      throw new Error(
+        `PDF conversion failed: ${conversionError.message}`
+      );
+    }
 
     const fileName =
       material.name ||
       material.safeFileName ||
       "study-material.pdf";
 
-    // Obtain fresh Firebase authentication token.
-
     const token = await currentUser.getIdToken(true);
-
-    // Diagnostic log: never log the actual PDF data.
 
     console.log("Study Studio request:", {
       fileName,
@@ -1505,8 +2306,6 @@ try {
     setQuestionStatus(
       "GradeFlow AI is reading your material and creating questions..."
     );
-
-    // Send PDF to backend.
 
     const response = await fetch(GENERATE_ENDPOINT, {
       method: "POST",
@@ -1549,34 +2348,36 @@ try {
       throw new Error("The AI did not return any questions.");
     }
 
-   let savedSetId = null;
+    let savedSetId = null;
 
-try {
-  savedSetId = await saveQuestionSet(
-    material,
-    result.questions
-  );
+    try {
+      savedSetId = await saveQuestionSet(
+        material,
+        result.questions
+      );
 
-  setQuestionStatus("Questions generated and saved successfully.");
+      setQuestionStatus(
+        "Questions generated and saved successfully."
+      );
 
-} catch (saveError) {
-  console.error("Question set save error:", saveError);
+    } catch (saveError) {
+      console.error("Question set save error:", saveError);
 
-  setQuestionStatus(
-    "Questions generated, but saving the question set failed.",
-    true
-  );
-}
+      setQuestionStatus(
+        "Questions generated, but saving the question set failed.",
+        true
+      );
+    }
 
-showGenerationComplete(
-  result.questions,
-  fileName,
-  {
-    materialId: material.documentId,
-    setId: savedSetId,
-    saved: Boolean(savedSetId)
-  }
-);
+    showGenerationComplete(
+      result.questions,
+      fileName,
+      {
+        materialId: material.documentId,
+        setId: savedSetId,
+        saved: Boolean(savedSetId)
+      }
+    );
 
   } catch (error) {
     console.error("Question generation error:", error);
@@ -1599,21 +2400,25 @@ showGenerationComplete(
    GENERATION COMPLETE SCREEN
 ========================================== */
 
-
 function showGenerationComplete(questions, fileName, options = {}) {
   questionResults.innerHTML = "";
 
   const notification = document.createElement("div");
+
   notification.id = "generationTopNotification";
   notification.className = "generation-top-notification";
   notification.setAttribute("role", "status");
+
   notification.textContent =
     `✓ Generation completed successfully! ${questions.length} questions are ready.`;
 
   document.getElementById("generationTopNotification")?.remove();
 
   const mainContainer = document.querySelector("main");
-  if (mainContainer) mainContainer.prepend(notification);
+
+  if (mainContainer) {
+    mainContainer.prepend(notification);
+  }
 
   const card = document.createElement("div");
   card.className = "session-complete generation-complete";
@@ -1637,11 +2442,13 @@ function showGenerationComplete(questions, fileName, options = {}) {
   source.textContent = `Study material: ${fileName}`;
 
   const saveStatus = document.createElement("p");
+
   saveStatus.textContent = options.saved
     ? "Your question set has been saved to your Study Library."
     : "Your questions are ready, but the question set could not be saved.";
 
   const practiceButton = document.createElement("button");
+
   practiceButton.type = "button";
   practiceButton.className = "primary-button";
   practiceButton.textContent = "Start Practice Mode";
@@ -1649,11 +2456,15 @@ function showGenerationComplete(questions, fileName, options = {}) {
   practiceButton.addEventListener("click", () => {
     studyMode = "practice";
 
-    startQuestionSession(questions, fileName, {
-      materialId: options.materialId,
-      setId: options.setId,
-      mode: "practice"
-    });
+    startQuestionSession(
+      questions,
+      fileName,
+      {
+        materialId: options.materialId,
+        setId: options.setId,
+        mode: "practice"
+      }
+    );
 
     questionSection.scrollIntoView({
       behavior: "smooth",
@@ -1662,6 +2473,7 @@ function showGenerationComplete(questions, fileName, options = {}) {
   });
 
   const examButton = document.createElement("button");
+
   examButton.type = "button";
   examButton.className = "secondary-button";
   examButton.textContent = "Start Exam Mode";
@@ -1683,7 +2495,9 @@ function showGenerationComplete(questions, fileName, options = {}) {
 
   questionResults.appendChild(card);
 
-  setQuestionStatus("Generation complete. Choose your study mode.");
+  setQuestionStatus(
+    "Generation complete. Choose your study mode."
+  );
 }
 
 
@@ -1701,6 +2515,7 @@ function showExamSetup(questions, fileName, options = {}) {
   heading.textContent = "Examination Setup";
 
   const description = document.createElement("p");
+
   description.textContent =
     "Configure your exam before starting. Answers and explanations will remain hidden until submission.";
 
@@ -1723,20 +2538,25 @@ function showExamSetup(questions, fileName, options = {}) {
     { value: 60, label: "60 minutes" }
   ].forEach(option => {
     const item = document.createElement("option");
+
     item.value = option.value;
     item.textContent = option.label;
+
     if (option.value === DEFAULT_EXAM_DURATION) {
       item.selected = true;
     }
+
     durationSelect.appendChild(item);
   });
 
   const startButton = document.createElement("button");
+
   startButton.type = "button";
   startButton.className = "primary-button";
   startButton.textContent = "Begin Examination";
 
   const cancelButton = document.createElement("button");
+
   cancelButton.type = "button";
   cancelButton.className = "secondary-button";
   cancelButton.textContent = "Back";
@@ -1767,6 +2587,7 @@ function showExamSetup(questions, fileName, options = {}) {
   );
 
   questionResults.appendChild(card);
+
   setQuestionStatus("Choose your examination duration.");
 }
 
@@ -1801,7 +2622,8 @@ function startExamSession(questions, fileName, options = {}) {
   examMarkedQuestions = new Set();
   examSubmitted = false;
 
-  questionSource.textContent = `Source: ${fileName} · Examination Mode`;
+  questionSource.textContent =
+    `Source: ${fileName} · Examination Mode`;
 
   setQuestionStatus("Your examination has started.");
 
@@ -1810,6 +2632,7 @@ function startExamSession(questions, fileName, options = {}) {
 
   examTimer = setInterval(() => {
     examTimeRemaining -= 1;
+
     updateExamTimer();
 
     if (examTimeRemaining <= 0) {
@@ -1821,6 +2644,7 @@ function startExamSession(questions, fileName, options = {}) {
 
 function updateExamTimer() {
   const timer = document.getElementById("examTimer");
+
   if (!timer) return;
 
   const minutes = Math.floor(examTimeRemaining / 60);
@@ -1829,7 +2653,10 @@ function updateExamTimer() {
   timer.textContent =
     `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 
-  timer.classList.toggle("exam-time-warning", examTimeRemaining <= 60);
+  timer.classList.toggle(
+    "exam-time-warning",
+    examTimeRemaining <= 60
+  );
 }
 
 
@@ -1846,6 +2673,7 @@ function renderExamInterface() {
   timerLabel.innerHTML = "<strong>TIME REMAINING</strong>";
 
   const timer = document.createElement("div");
+
   timer.id = "examTimer";
   timer.className = "exam-timer";
   timer.textContent = "15:00";
@@ -1854,6 +2682,7 @@ function renderExamInterface() {
   top.appendChild(timerLabel);
 
   const progressText = document.createElement("p");
+
   progressText.className = "exam-progress-text";
   progressText.id = "examProgressText";
 
@@ -1863,12 +2692,14 @@ function renderExamInterface() {
   navigatorHeading.textContent = "Question Navigator";
 
   const navigator = document.createElement("div");
+
   navigator.className = "exam-navigator";
   navigator.id = "examNavigator";
 
   wrapper.append(navigatorHeading, navigator);
 
   const questionCard = document.createElement("div");
+
   questionCard.id = "examQuestionCard";
   questionCard.className = "exam-question-card";
 
@@ -1878,6 +2709,7 @@ function renderExamInterface() {
   navigation.className = "exam-navigation";
 
   const previousButton = document.createElement("button");
+
   previousButton.type = "button";
   previousButton.className = "secondary-button";
   previousButton.textContent = "← Previous";
@@ -1890,6 +2722,7 @@ function renderExamInterface() {
   });
 
   const nextButton = document.createElement("button");
+
   nextButton.type = "button";
   nextButton.className = "primary-button";
   nextButton.textContent = "Next →";
@@ -1905,13 +2738,14 @@ function renderExamInterface() {
   navigation.append(previousButton, nextButton);
 
   const submitButton = document.createElement("button");
+
   submitButton.type = "button";
   submitButton.className = "exam-submit-button";
   submitButton.textContent = "Submit Examination";
 
   submitButton.addEventListener("click", () => {
-    const unanswered = currentQuestions.length -
-      Object.keys(examAnswers).length;
+    const unanswered =
+      currentQuestions.length - Object.keys(examAnswers).length;
 
     const message = unanswered > 0
       ? `You have ${unanswered} unanswered question(s). Submit anyway?`
@@ -1923,6 +2757,7 @@ function renderExamInterface() {
   });
 
   wrapper.append(navigation, submitButton);
+
   questionResults.appendChild(wrapper);
 
   renderExamQuestion();
@@ -1931,12 +2766,14 @@ function renderExamInterface() {
 
 function renderExamNavigator() {
   const navigator = document.getElementById("examNavigator");
+
   if (!navigator) return;
 
   navigator.innerHTML = "";
 
   currentQuestions.forEach((question, index) => {
     const button = document.createElement("button");
+
     button.type = "button";
     button.className = "exam-nav-number";
     button.textContent = String(index + 1);
@@ -1945,7 +2782,12 @@ function renderExamNavigator() {
       button.classList.add("active");
     }
 
-    if (Object.prototype.hasOwnProperty.call(examAnswers, question._id)) {
+    if (
+      Object.prototype.hasOwnProperty.call(
+        examAnswers,
+        question._id
+      )
+    ) {
       button.classList.add("answered");
     }
 
@@ -1962,6 +2804,7 @@ function renderExamNavigator() {
   });
 
   const progress = document.getElementById("examProgressText");
+
   if (progress) {
     progress.textContent =
       `Question ${examCurrentIndex + 1} of ${currentQuestions.length} · ` +
@@ -1972,6 +2815,7 @@ function renderExamNavigator() {
 
 function renderExamQuestion() {
   const question = currentQuestions[examCurrentIndex];
+
   const card = document.getElementById("examQuestionCard");
 
   if (!question || !card) return;
@@ -1982,18 +2826,25 @@ function renderExamQuestion() {
   meta.className = "question-meta";
 
   const difficulty = document.createElement("span");
-  difficulty.className = `question-tag ${question.difficulty || "medium"}`;
-  difficulty.textContent = question.difficulty || "General";
+
+  difficulty.className =
+    `question-tag ${question.difficulty || "medium"}`;
+
+  difficulty.textContent =
+    question.difficulty || "General";
 
   const type = document.createElement("span");
+
   type.className = "question-tag";
   type.textContent = question.type || "Question";
 
   meta.append(difficulty, type);
 
   const heading = document.createElement("h3");
+
   heading.className = "question-text";
-  heading.textContent = question.question || "Question unavailable.";
+  heading.textContent =
+    question.question || "Question unavailable.";
 
   const answerArea = document.createElement("div");
   answerArea.className = "answer-options";
@@ -2028,8 +2879,10 @@ function renderExamQuestion() {
 
       answerArea.appendChild(optionButton);
     });
+
   } else {
     const input = document.createElement("textarea");
+
     input.className = "answer-option";
     input.rows = 4;
     input.placeholder = "Write your answer...";
@@ -2044,6 +2897,7 @@ function renderExamQuestion() {
   }
 
   const markButton = document.createElement("button");
+
   markButton.type = "button";
   markButton.className = "exam-mark-button";
 
@@ -2071,13 +2925,18 @@ function renderExamQuestion() {
 
   const next = document.getElementById("examNextButton");
 
-  if (previous) previous.disabled = examCurrentIndex === 0;
+  if (previous) {
+    previous.disabled = examCurrentIndex === 0;
+  }
 
   if (next) {
-    next.disabled = examCurrentIndex === currentQuestions.length - 1;
-    next.textContent = examCurrentIndex === currentQuestions.length - 1
-      ? "Last Question"
-      : "Next →";
+    next.disabled =
+      examCurrentIndex === currentQuestions.length - 1;
+
+    next.textContent =
+      examCurrentIndex === currentQuestions.length - 1
+        ? "Last Question"
+        : "Next →";
   }
 }
 
@@ -2096,7 +2955,10 @@ async function submitExam(timeExpired = false) {
 
   answeredQuestions = currentQuestions.map(question => {
     const userAnswer = examAnswers[question._id] ?? "";
-    const hasAnswer = String(userAnswer).trim().length > 0;
+
+    const hasAnswer =
+      String(userAnswer).trim().length > 0;
+
     const correct = hasAnswer &&
       checkAnswer(userAnswer, question.correctAnswer);
 
@@ -2118,11 +2980,16 @@ async function submitExam(timeExpired = false) {
     answer => answer.correct
   ).length;
 
-  currentScore = answeredQuestions.reduce((score, answer, index) => {
-    return score + (answer.correct
-      ? Number(currentQuestions[index].points) || 1
-      : 0);
-  }, 0);
+  currentScore = answeredQuestions.reduce(
+    (score, answer, index) => {
+      return score + (
+        answer.correct
+          ? Number(currentQuestions[index].points) || 1
+          : 0
+      );
+    },
+    0
+  );
 
   const percentage = totalQuestions
     ? Math.round((correctCount / totalQuestions) * 100)
@@ -2138,15 +3005,18 @@ async function submitExam(timeExpired = false) {
   resultCard.className = "exam-result-card";
 
   const heading = document.createElement("h2");
+
   heading.textContent = timeExpired
     ? "Time is up! Examination submitted."
     : "Examination Submitted";
 
   const score = document.createElement("div");
+
   score.className = "exam-final-percentage";
   score.textContent = `${percentage}%`;
 
   const summary = document.createElement("p");
+
   summary.textContent =
     `${correctCount} correct · ${totalQuestions - correctCount - unanswered} incorrect · ${unanswered} unanswered`;
 
@@ -2166,31 +3036,44 @@ async function submitExam(timeExpired = false) {
     const item = document.createElement("article");
 
     const question = document.createElement("strong");
-    question.textContent = `${index + 1}. ${answer.question}`;
+    question.textContent =
+      `${index + 1}. ${answer.question}`;
 
     const yourAnswer = document.createElement("p");
+
     yourAnswer.textContent =
       `Your answer: ${answer.userAnswer || "Not answered"}`;
 
     const correctAnswer = document.createElement("p");
+
     correctAnswer.textContent =
       `Correct answer: ${answer.correctAnswer}`;
 
     const result = document.createElement("span");
+
     result.className = answer.correct
       ? "history-correct"
       : "history-incorrect";
+
     result.textContent = answer.correct
       ? "Correct"
       : answer.unanswered
         ? "Unanswered"
         : "Incorrect";
 
-    item.append(question, yourAnswer, correctAnswer, result);
+    item.append(
+      question,
+      yourAnswer,
+      correctAnswer,
+      result
+    );
 
     if (answer.explanation) {
       const explanation = document.createElement("p");
-      explanation.textContent = `Explanation: ${answer.explanation}`;
+
+      explanation.textContent =
+        `Explanation: ${answer.explanation}`;
+
       item.appendChild(explanation);
     }
 
@@ -2213,6 +3096,7 @@ async function submitExam(timeExpired = false) {
     `${totalQuestions} of ${totalQuestions} completed`;
 
   scoreCounter.textContent = `Score: ${currentScore}`;
+
   questionProgress.style.width = "100%";
 
   const saved = await saveCompletedStudySession();
@@ -2233,18 +3117,19 @@ async function submitExam(timeExpired = false) {
 /* ==========================================
    START QUESTION SESSION
 ========================================== */
+
 function startQuestionSession(questions, fileName, options = {}) {
   currentQuestions = questions.map((question, index) => ({
     ...question,
     _id: `question-${index}`
   }));
 
-if (examTimer) {
-  clearInterval(examTimer);
-  examTimer = null;
-}
+  if (examTimer) {
+    clearInterval(examTimer);
+    examTimer = null;
+  }
 
-studyMode = "practice";
+  studyMode = "practice";
 
   answeredQuestions = [];
 
@@ -2381,7 +3266,8 @@ function renderQuestion(question) {
   const questionText = document.createElement("h3");
 
   questionText.className = "question-text";
-  questionText.textContent = question.question || "Question unavailable.";
+  questionText.textContent =
+    question.question || "Question unavailable.";
 
   card.append(meta, questionText);
 
@@ -2463,7 +3349,11 @@ function renderQuestion(question) {
       selectedAnswer === null ||
       String(selectedAnswer).trim() === ""
     ) {
-      setQuestionStatus("Choose or enter an answer first.", true);
+      setQuestionStatus(
+        "Choose or enter an answer first.",
+        true
+      );
+
       return;
     }
 
@@ -2477,18 +3367,18 @@ function renderQuestion(question) {
     if (isCorrect) {
       currentScore += points;
     }
-answeredQuestions.push({
-  id: question._id,
-  correct: isCorrect,
-  question: question.question,
-  difficulty: question.difficulty || "medium",
-  type: question.type || "question",
-  userAnswer: String(selectedAnswer),
-  correctAnswer: String(question.correctAnswer || ""),
-  explanation: question.explanation || "",
-  sourceEvidence: question.sourceEvidence || ""
-});
-    // Mark selected and correct answers.
+
+    answeredQuestions.push({
+      id: question._id,
+      correct: isCorrect,
+      question: question.question,
+      difficulty: question.difficulty || "medium",
+      type: question.type || "question",
+      userAnswer: String(selectedAnswer),
+      correctAnswer: String(question.correctAnswer || ""),
+      explanation: question.explanation || "",
+      sourceEvidence: question.sourceEvidence || ""
+    });
 
     optionButtons.forEach(optionButton => {
       optionButton.disabled = true;
@@ -2510,7 +3400,8 @@ answeredQuestions.push({
       }
     });
 
-    const answerInput = optionsContainer.querySelector("textarea");
+    const answerInput =
+      optionsContainer.querySelector("textarea");
 
     if (answerInput) {
       answerInput.disabled = true;
@@ -2547,6 +3438,7 @@ answeredQuestions.push({
       const evidence = document.createElement("small");
 
       evidence.className = "evidence-text";
+
       evidence.textContent =
         `Source evidence: ${question.sourceEvidence}`;
 
@@ -2593,7 +3485,6 @@ function createOptionButton(letter, value) {
   badge.textContent = letter;
 
   const text = document.createElement("span");
-
   text.textContent = String(value);
 
   button.append(badge, text);
@@ -2640,7 +3531,6 @@ function showSessionComplete() {
   setQuestionStatus("Revision session completed.");
 
   const completion = document.createElement("div");
-
   completion.className = "session-complete";
 
   const heading = document.createElement("h3");
@@ -2673,13 +3563,13 @@ function showSessionComplete() {
 
   restartButton.addEventListener("click", () => {
     startQuestionSession(
-  currentQuestions,
-  questionSource.textContent.replace("Source: ", ""),
-  {
-    materialId: currentMaterialId,
-    setId: currentQuestionSetId
-  }
-);
+      currentQuestions,
+      questionSource.textContent.replace("Source: ", ""),
+      {
+        materialId: currentMaterialId,
+        setId: currentQuestionSetId
+      }
+    );
   });
 
   completion.append(
@@ -2690,23 +3580,24 @@ function showSessionComplete() {
     restartButton
   );
 
- questionResults.appendChild(completion);
+  questionResults.appendChild(completion);
 
-setQuestionStatus("Saving your study result...");
+  setQuestionStatus("Saving your study result...");
 
-saveCompletedStudySession().then(saved => {
-  if (saved) {
-    setQuestionStatus(
-      "Session completed and saved to your study history."
-    );
-  } else {
-    setQuestionStatus(
-      "Session completed, but its history could not be saved.",
-      true
-    );
-  }
-});
+  saveCompletedStudySession().then(saved => {
+    if (saved) {
+      setQuestionStatus(
+        "Session completed and saved to your study history."
+      );
+    } else {
+      setQuestionStatus(
+        "Session completed, but its history could not be saved.",
+        true
+      );
+    }
+  });
 }
+
 
 /* ==========================================
    AUTHENTICATION
